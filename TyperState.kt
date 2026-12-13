@@ -7,4 +7,5 @@ object TyperState {
     @Volatile var step: Int = 1           // сколько символов за один шаг
     @Volatile var jitter: Boolean = true  // случайная вариация задержки
     @Volatile var armed: Boolean = false  // ждём, пока пользователь тапнет по полю
+    @Volatile var replaceMode: Boolean = true  // true = режим «Замена» (исправляет буквы на месте)
 }
