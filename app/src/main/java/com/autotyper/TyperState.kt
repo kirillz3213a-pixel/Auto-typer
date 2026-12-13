@@ -1,19 +1,11 @@
 package com.autotyper
 
-/** Shared settings/state between the activity and the accessibility service. */
+/** Общие настройки/состояние между Activity и службой. */
 object TyperState {
-    enum class Mode { NORMAL, MESSAGES, REPLACE }
-
     @Volatile var text: String = ""
-    @Volatile var mode: Mode = Mode.NORMAL
-    @Volatile var delayMs: Long = 40
-    @Volatile var step: Int = 1
-    @Volatile var jitter: Boolean = true
-    @Volatile var armed: Boolean = false
-    @Volatile var autoSend: Boolean = false
-    @Volatile var splitMode: Boolean = false
-    @Volatile var splitNewline: Boolean = false
-    @Volatile var pauseMs: Long = 800
-    @Volatile var humanize: Boolean = false
-    @Volatile var typoPercent: Int = 3
+    @Volatile var delayMs: Long = 40      // пауза между шагами
+    @Volatile var step: Int = 1           // сколько символов за один шаг
+    @Volatile var jitter: Boolean = true  // случайная вариация задержки
+    @Volatile var armed: Boolean = false  // ждём, пока пользователь тапнет по полю
+    @Volatile var replaceMode: Boolean = true  // true = режим «Замена» (исправляет буквы на месте)
 }
