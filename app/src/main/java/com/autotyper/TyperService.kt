@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -54,6 +55,7 @@ class TyperService : AccessibilityService() {
     private var actionIndex = 0
     private var typingMode = TyperState.Mode.NORMAL
     private var replaceTarget = ""
+    private var replaceOriginalText = ""
     private var replacePosition = 0
     private var currentText = StringBuilder()
     private var base = ""
@@ -71,6 +73,7 @@ class TyperService : AccessibilityService() {
         typing = false
         parts = emptyList()
         replaceTarget = ""
+        replaceOriginalText = ""
         replacePosition = 0
         cachedInput = null
         TyperState.armed = true
@@ -83,6 +86,7 @@ class TyperService : AccessibilityService() {
         checkPending = false
         parts = emptyList()
         replaceTarget = ""
+        replaceOriginalText = ""
         replacePosition = 0
         partIndex = 0
         actionIndex = 0
@@ -122,16 +126,21 @@ class TyperService : AccessibilityService() {
 
     private fun tryStart() {
         if (!TyperState.armed || typing) return
-        val input = focusedInput() ?: return
+        val input = rootInActiveWindow
+            ?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?.takeIf { it.isEditable && it.isFocused } ?: return
         if (input.packageName == packageName) return
         typingMode = TyperState.mode
         if (typingMode == TyperState.Mode.REPLACE) {
+            val fieldText = input.text?.toString().orEmpty()
+            replaceOriginalText = if (input.isShowingHintText || fieldText == input.hintText?.toString()) "" else fieldText
             replaceTarget = TyperState.text.replace(
                 Regex("\\{(?:ENTER|BACK|SEND|WAIT:\\d+)\\}", RegexOption.IGNORE_CASE),
                 ""
             )
             replacePosition = 0
             parts = emptyList()
+            Log.i("TyperService", "REPLACE start: target=${replaceTarget.length} field=${replaceOriginalText.length}")
         } else {
             val rawParts = if (TyperState.splitMode) {
                 val split = if (TyperState.splitNewline) TyperState.text.split(Regex("[,，\\r\\n]+")) else TyperState.text.split(',', '，')
@@ -162,29 +171,18 @@ class TyperService : AccessibilityService() {
         val targetLength = replaceTarget.codePointCount(0, replaceTarget.length)
         if (replacePosition >= targetLength) {
             val current = node.text?.toString().orEmpty()
-            val currentLength = current.codePointCount(0, current.length)
-            val finalText = when {
-                currentLength > targetLength -> current.substring(0, current.offsetByCodePoints(0, targetLength))
-                currentLength == targetLength -> current
-                else -> replaceTarget
-            }
-            if (finalText == current) finish()
-            else setTextRateLimited(node, finalText) { finish() }
+            if (current == replaceTarget) finish()
+            else setTextRateLimited(node, replaceTarget) { finish() }
             return
         }
 
         val targetStart = replaceTarget.offsetByCodePoints(0, replacePosition)
         val targetEnd = replaceTarget.offsetByCodePoints(targetStart, 1)
-        val replacement = replaceTarget.substring(targetStart, targetEnd)
-        val current = node.text?.toString().orEmpty()
-        val currentLength = current.codePointCount(0, current.length)
-        val updated = if (replacePosition < currentLength) {
-            val currentStart = current.offsetByCodePoints(0, replacePosition)
-            val currentEnd = current.offsetByCodePoints(currentStart, 1)
-            current.substring(0, currentStart) + replacement + current.substring(currentEnd)
-        } else {
-            current + replacement
-        }
+        val originalLength = replaceOriginalText.codePointCount(0, replaceOriginalText.length)
+        val originalSuffix = if (replacePosition < originalLength) {
+            replaceOriginalText.substring(replaceOriginalText.offsetByCodePoints(0, replacePosition + 1))
+        } else ""
+        val updated = replaceTarget.substring(0, targetEnd) + originalSuffix
         replacePosition++
         setTextRateLimited(node, updated) { postReplaceDelay() }
     }
