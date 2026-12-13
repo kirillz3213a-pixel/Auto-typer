@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     private lateinit var serviceButton: Button
     private lateinit var normalButton: Button
     private lateinit var messageButton: Button
+    private lateinit var replaceButton: Button
     private lateinit var modeHint: TextView
     private lateinit var textInput: EditText
     private lateinit var fileInfo: TextView
@@ -60,7 +61,7 @@ class MainActivity : Activity() {
     private lateinit var typoInput: EditText
     private lateinit var pauseRow: View
     private val prefs by lazy { getSharedPreferences("typer", Context.MODE_PRIVATE) }
-    private var messageMode = false
+    private var selectedMode = TyperState.Mode.NORMAL
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,9 +83,12 @@ class MainActivity : Activity() {
 
         val modeCard = card(root, "РЕЖИМ")
         val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = rounded(inputColor, 12); setPadding(dp(4), dp(4), dp(4), dp(4)) }
-        normalButton = buttonSegment("Обычный", true); messageButton = buttonSegment("Сообщения", false)
-        normalButton.setOnClickListener { setMode(false) }; messageButton.setOnClickListener { setMode(true) }
+        normalButton = buttonSegment("Обычный", true); messageButton = buttonSegment("Сообщения", false); replaceButton = buttonSegment("Замена", false)
+        normalButton.setOnClickListener { setMode(TyperState.Mode.NORMAL) }
+        messageButton.setOnClickListener { setMode(TyperState.Mode.MESSAGES) }
+        replaceButton.setOnClickListener { setMode(TyperState.Mode.REPLACE) }
         modeRow.addView(normalButton, LinearLayout.LayoutParams(0, dp(44), 1f)); modeRow.addView(messageButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        modeRow.addView(replaceButton, LinearLayout.LayoutParams(0, dp(44), 1f))
         modeCard.addView(modeRow, fullWidthParams(bottom = 10))
         modeHint = TextView(this).apply { textSize = 13f; setTextColor(muted) }; modeCard.addView(modeHint)
 
@@ -139,7 +143,7 @@ class MainActivity : Activity() {
             textSize = 12f; setTextColor(muted); setPadding(dp(2), dp(4), dp(2), 0)
         }, fullWidthParams())
         setContentView(scroll)
-        setMode(prefs.getBoolean("split", false)); updateCounter(); refreshStatus(); handleIncomingIntent(intent)
+        setMode(savedMode()); updateCounter(); refreshStatus(); handleIncomingIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleIncomingIntent(intent) }
@@ -236,12 +240,34 @@ class MainActivity : Activity() {
     private fun oval(color: Int): GradientDrawable = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
     private fun fullWidthParams(bottom: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(bottom) }
 
-    private fun setMode(enabledMessages: Boolean) {
-        messageMode = enabledMessages
-        normalButton.background = rounded(if (!enabledMessages) accent else inputColor, 10); normalButton.setTextColor(if (!enabledMessages) Color.WHITE else muted); normalButton.setTypeface(Typeface.DEFAULT, if (!enabledMessages) Typeface.BOLD else Typeface.NORMAL)
-        messageButton.background = rounded(if (enabledMessages) accent else inputColor, 10); messageButton.setTextColor(if (enabledMessages) Color.WHITE else muted); messageButton.setTypeface(Typeface.DEFAULT, if (enabledMessages) Typeface.BOLD else Typeface.NORMAL)
-        modeHint.text = if (enabledMessages) "Запятая = конец сообщения. Каждая часть набирается и отправляется отдельно." else "Весь текст набирается в поле как есть."
-        pauseRow.visibility = if (enabledMessages) View.VISIBLE else View.GONE; sendCheck.visibility = if (enabledMessages) View.GONE else View.VISIBLE; newlineCheck.visibility = if (enabledMessages) View.VISIBLE else View.GONE; updateCounter()
+    private fun savedMode(): TyperState.Mode = when (prefs.getString("mode", null)) {
+        "MESSAGES" -> TyperState.Mode.MESSAGES
+        "REPLACE" -> TyperState.Mode.REPLACE
+        "NORMAL" -> TyperState.Mode.NORMAL
+        else -> if (prefs.getBoolean("split", false)) TyperState.Mode.MESSAGES else TyperState.Mode.NORMAL
+    }
+
+    private fun setMode(mode: TyperState.Mode) {
+        selectedMode = mode
+        listOf(
+            normalButton to (mode == TyperState.Mode.NORMAL),
+            messageButton to (mode == TyperState.Mode.MESSAGES),
+            replaceButton to (mode == TyperState.Mode.REPLACE)
+        ).forEach { (button, selected) ->
+            button.background = rounded(if (selected) accent else inputColor, 10)
+            button.setTextColor(if (selected) Color.WHITE else muted)
+            button.setTypeface(Typeface.DEFAULT, if (selected) Typeface.BOLD else Typeface.NORMAL)
+        }
+        modeHint.text = when (mode) {
+            TyperState.Mode.NORMAL -> "Весь текст набирается в поле как есть."
+            TyperState.Mode.MESSAGES -> "Запятая = конец сообщения. Каждая часть набирается и отправляется отдельно."
+            TyperState.Mode.REPLACE -> "Символы заменяются по одному на месте. Спец. токены удаляются."
+        }
+        val messages = mode == TyperState.Mode.MESSAGES
+        pauseRow.visibility = if (messages) View.VISIBLE else View.GONE
+        sendCheck.visibility = if (messages) View.GONE else View.VISIBLE
+        newlineCheck.visibility = if (messages) View.VISIBLE else View.GONE
+        updateCounter()
     }
     private fun messageParts(text: String): List<String> {
         val parts = if (newlineCheck.isChecked) text.split(Regex("[,，\\r\\n]+")) else text.split(',', '，')
@@ -249,7 +275,7 @@ class MainActivity : Activity() {
     }
     private fun updateCounter() {
         val text = textInput.text?.toString() ?: ""
-        counter.text = if (messageMode) "Сообщений: ${messageParts(text).size}" else "Символов: ${text.replace(Regex("\\{(?:ENTER|BACK|SEND|WAIT:\\d+)\\}", RegexOption.IGNORE_CASE), "").length}"
+        counter.text = if (selectedMode == TyperState.Mode.MESSAGES) "Сообщений: ${messageParts(text).size}" else "Символов: ${text.replace(Regex("\\{(?:ENTER|BACK|SEND|WAIT:\\d+)\\}", RegexOption.IGNORE_CASE), "").length}"
     }
     private fun refreshStatus() {
         val running = TyperService.instance != null
@@ -262,7 +288,8 @@ class MainActivity : Activity() {
         prefs.edit().putString("text", textInput.text.toString())
             .putLong("delay", delayInput.text.toString().toLongOrNull()?.coerceIn(0, 5000) ?: 40)
             .putInt("step", stepInput.text.toString().toIntOrNull()?.coerceIn(1, 500) ?: 1)
-            .putBoolean("jitter", jitterCheck.isChecked).putBoolean("send", sendCheck.isChecked).putBoolean("split", messageMode)
+            .putBoolean("jitter", jitterCheck.isChecked).putBoolean("send", sendCheck.isChecked)
+            .putBoolean("split", selectedMode == TyperState.Mode.MESSAGES).putString("mode", selectedMode.name)
             .putBoolean("newline", newlineCheck.isChecked).putLong("pause", pauseInput.text.toString().toLongOrNull()?.coerceIn(0, 60000) ?: 800)
             .putBoolean("humanize", humanizeCheck.isChecked).putInt("typo", typoInput.text.toString().toIntOrNull()?.coerceIn(0, 30) ?: 3).apply()
     }
@@ -271,12 +298,13 @@ class MainActivity : Activity() {
         if (service == null) { Toast.makeText(this, "Сначала включи службу", Toast.LENGTH_LONG).show(); return }
         val value = textInput.text.toString()
         if (value.isBlank()) { Toast.makeText(this, "Введи текст", Toast.LENGTH_SHORT).show(); return }
-        if (messageMode && messageParts(value).isEmpty()) { Toast.makeText(this, "Добавь хотя бы одно сообщение", Toast.LENGTH_SHORT).show(); return }
+        if (selectedMode == TyperState.Mode.MESSAGES && messageParts(value).isEmpty()) { Toast.makeText(this, "Добавь хотя бы одно сообщение", Toast.LENGTH_SHORT).show(); return }
         save(); TyperState.text = value
+        TyperState.mode = selectedMode
         TyperState.delayMs = delayInput.text.toString().toLongOrNull()?.coerceIn(0, 5000) ?: 40
         TyperState.step = stepInput.text.toString().toIntOrNull()?.coerceIn(1, 500) ?: 1
-        TyperState.jitter = jitterCheck.isChecked; TyperState.splitMode = messageMode; TyperState.splitNewline = newlineCheck.isChecked
-        TyperState.autoSend = sendCheck.isChecked || messageMode; TyperState.pauseMs = pauseInput.text.toString().toLongOrNull()?.coerceIn(0, 60000) ?: 800
+        TyperState.jitter = jitterCheck.isChecked; TyperState.splitMode = selectedMode == TyperState.Mode.MESSAGES; TyperState.splitNewline = newlineCheck.isChecked
+        TyperState.autoSend = sendCheck.isChecked || selectedMode == TyperState.Mode.MESSAGES; TyperState.pauseMs = pauseInput.text.toString().toLongOrNull()?.coerceIn(0, 60000) ?: 800
         TyperState.humanize = humanizeCheck.isChecked; TyperState.typoPercent = typoInput.text.toString().toIntOrNull()?.coerceIn(0, 30) ?: 3
         service.arm(); Toast.makeText(this, "Открой приложение и тапни по полю ввода", Toast.LENGTH_LONG).show(); moveTaskToBack(true)
     }
